@@ -13,8 +13,8 @@ android {
         applicationId = "com.charnagea.recipekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
         // Modern phones (incl. Galaxy S24) are 64-bit ARM; skipping other CPU types keeps the APK small.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -39,6 +39,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    testOptions {
+        unitTests.all { it.testLogging { showStandardStreams = true } }
+    }
 }
 
 dependencies {

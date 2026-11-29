@@ -247,6 +247,53 @@ class ExtractorTest {
         assertEquals("https://example.ro/poze/pandispan-mare.jpg", r.imageUrl)
     }
 
+    @Test fun longMethodHeadingWithSubheadingsAndNumberedParagraphs() {
+        // Layout used by lauralaurentiu.ro: description-only JSON-LD, a long h3 for the method,
+        // h3 sub-sections, numbered paragraphs with un-numbered notes, ads, then related recipes.
+        val html = """
+            <html><head><script type="application/ld+json">
+            {"@type":"Recipe","name":"Pandișpan cu vișine","recipeIngredient":["5 ouă","200 de grame de zahăr"],
+             "recipeInstructions":[{"@type":"HowToStep","text":"Pandișpan cu vișine &#8211; rețetă video. Prăjitură pufoasă &hellip;"}]}
+            </script></head><body><article>
+            <h2>Ingrediente Pandișpan cu vișine</h2>
+            <ul class="Ingredients"><li>5 ouă</li><li>200 de grame de zahăr</li><li>2 prafuri bune de sare</li></ul>
+            <p>Imediat mai jos, puteți urmări rețeta în format video. Aceeași rețetă o regăsiți și pe canalul de Youtube. Este o rețetă explicată pas cu pas, în stilul detaliat, care a devenit brandul casei.</p>
+            <h3>Pandișpan cu vișine pufos și crescut – rețeta VIDEO</h3>
+            <h3>Mod de preparare Pandișpan cu vișine – pufos și crescut, fără praf de copt – rețeta în format text, pas cu pas</h3>
+            <p>1. Pentru început, m-am ocupat de vișine și le-am curățat de sâmburi.</p>
+            <div class="code-block"><div data-fuse="ad"></div></div>
+            <p>Precizez că se pot folosi și fructe congelate.</p>
+            <p>2. Am pregătit o tavă de 35 x 21 de centimetri.</p>
+            <h3>Pregătirea compoziției de pandișpan</h3>
+            <p>3. Am separat albușurile de gălbenușuri.</p>
+            <p>4. Am bătut gălbenușurile cu uleiul.</p>
+            <h3>Coacerea</h3>
+            <p>5. Am copt prăjitura 35 de minute.</p>
+            <h3>Pandișpan cu vișine – servirea</h3>
+            <p>Sper ca imaginea de mai jos să vă arate cât de pufos e.</p>
+            <p>Sper să vă fi plăcut rețeta și să o încercați și voi.</p>
+            <div class="shareIcons">fb</div>
+            <h2>Rețete din aceeași categorie:</h2><h3>Prajitura cu spuma de capsuni</h3>
+            <h3>4 comentarii la Pandișpan cu vișine</h3><p>buna ziua, a iesit minunat</p>
+            </article></body></html>
+        """.trimIndent()
+        val r = RecipeExtractor.extract(html, "https://www.lauralaurentiu.ro/x.html")!!
+        assertEquals(
+            listOf(
+                "Pentru început, m-am ocupat de vișine și le-am curățat de sâmburi.\nPrecizez că se pot folosi și fructe congelate.",
+                "Am pregătit o tavă de 35 x 21 de centimetri.",
+                "Pregătirea compoziției de pandișpan",
+                "Am separat albușurile de gălbenușuri.",
+                "Am bătut gălbenușurile cu uleiul.",
+                "Coacerea",
+                "Am copt prăjitura 35 de minute.",
+            ),
+            r.steps.map { it.text },
+        )
+        assertTrue(r.steps[2].isHeader)
+        assertEquals(listOf("5 ouă", "200 de grame de zahăr"), r.ingredients.map { it.text })
+    }
+
     @Test fun ogImageFallback() {
         val html = """
             <html><head><meta property="og:image" content="/img/a.jpg"></head><body>

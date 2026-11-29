@@ -204,7 +204,7 @@ object RecipeExtractor {
         RegexOption.IGNORE_CASE,
     )
     private val STOP_HEAD = Regex(
-        "^(?:comentarii|comments?|leave a (?:comment|reply)|las[ăa] un (?:comentariu|r[ăa]spuns)|related|you (?:may|might) also like|s-ar putea s[ăa]|re[țţt]ete similare|alte re[țţt]ete|tags|etichete|share|distribuie|nutrition|valori nutri|notes?|sfaturi|tips|poft[ăa] bun[ăa]|bon app[ée]tit|enjoy)(?!\\p{L})",
+        "^(?:comentarii|comments?|leave a (?:comment|reply)|las[ăa] un (?:comentariu|r[ăa]spuns)|related|you (?:may|might) also like|s-ar putea s[ăa]|re[țţt]ete similare|alte re[țţt]ete|tags|etichete|share|distribuie|nutrition|valori nutri|notes?|sfaturi|tips|poft[ăa] bun[ăa]|bon app[ée]tit|enjoy|re[țţt]ete din|re[țţt]ete recente|articole similare|vezi [șş]i|cite[șş]te [șş]i|more recipes|related (?:posts|recipes)|\\d+ (?:comentarii|comments?)|sper s[ăa] v[ăa] fi pl[ăa]cut|s[ăa] v[ăa] fie de folos|hope you enjoy)(?!\\p{L})",
         RegexOption.IGNORE_CASE,
     )
     private val TIME_META = Regex("\\d+\\s*(?:min|minute|ore|or[ăa]|h|hours?|hrs?)(?!\\p{L})", RegexOption.IGNORE_CASE)
@@ -227,9 +227,11 @@ object RecipeExtractor {
         return RawRecipe("", ingredients, steps)
     }
 
+    /** Headings written with h1-h6 can be long ("Mod de preparare X – rețeta pas cu pas"); plain lines must be short. */
     private fun isHeading(line: String, head: Regex): Boolean {
         val t = plain(line)
-        return t.length <= 70 && head.containsMatchIn(t) && !TIME_META.containsMatchIn(t)
+        val limit = if (line.contains(H)) 160 else 70
+        return t.length <= limit && head.containsMatchIn(t) && !TIME_META.containsMatchIn(t)
     }
 
     private fun blocks(lines: List<String>, head: Regex, ingredients: Boolean): List<RawLine> {
@@ -258,8 +260,10 @@ object RecipeExtractor {
         }
     }
 
+    private class Item(val line: RawLine, val bullet: Boolean, val numbered: Boolean)
+
     private fun collect(lines: List<String>, start: Int, ingredients: Boolean): Pair<List<RawLine>, Int> {
-        val out = mutableListOf<Pair<RawLine, Boolean>>() // line, came from a list item
+        val out = mutableListOf<Item>()
         val sameKind = if (ingredients) ING_HEAD else STEP_HEAD
         val otherKind = if (ingredients) STEP_HEAD else ING_HEAD
         var i = start + 1
@@ -268,23 +272,44 @@ object RecipeExtractor {
             val text = plain(raw)
             val short = text.length <= 70
             val heading = raw.contains(H)
-            val bullet = raw.contains(B)
-            if (short && STOP_HEAD.containsMatchIn(text)) break
+            if ((short || heading) && STOP_HEAD.containsMatchIn(text)) break
             if (isHeading(raw, otherKind) || isHeading(raw, sameKind)) break
             when {
                 text.length < 2 -> Unit
-                looksLikeSubheader(text) -> out += RawLine(cleanHeader(text), true) to false
-                heading && ingredients && short && text.split(' ').size <= 4 -> out += RawLine(cleanHeader(text), true) to false
+                looksLikeSubheader(text) -> out += Item(RawLine(cleanHeader(text), true), false, false)
+                // Sub-headings inside a section ("Pentru cremă", "Coacerea", "Asamblarea prăjiturii")
+                heading && short && text.split(' ').size <= 8 -> out += Item(RawLine(cleanHeader(text), true), false, false)
                 heading -> break
-                ingredients && text.length > 160 -> if (out.any { !it.first.isHeader }) break
-                else -> out += RawLine(if (ingredients) text else stripNumbering(text)) to bullet
+                ingredients && text.length > 160 -> if (out.any { !it.line.isHeader }) break
+                else -> out += Item(
+                    RawLine(if (ingredients) text else stripNumbering(text)),
+                    bullet = raw.contains(B),
+                    numbered = !ingredients && NUMBERING.containsMatchIn(text),
+                )
             }
             i++
         }
-        val bulletCount = out.count { it.second }
+        val bulletCount = out.count { it.bullet }
         val keepOnlyBullets = bulletCount >= (if (ingredients) 3 else 2)
-        val items = out.filter { (line, isBullet) -> line.isHeader || isBullet || !keepOnlyBullets }.map { it.first }
-        return items to i
+        var items = out.filter { it.line.isHeader || it.bullet || !keepOnlyBullets }
+        // Authors who number their steps ("1.", "2.") often add un-numbered notes between them:
+        // keep those notes with the step they belong to instead of making them separate steps.
+        if (!ingredients && items.count { it.numbered } >= 3) items = mergeIntoNumberedSteps(items)
+        return items.map { it.line } to i
+    }
+
+    private fun mergeIntoNumberedSteps(items: List<Item>): List<Item> {
+        val merged = mutableListOf<Item>()
+        for (item in items) {
+            val last = merged.lastOrNull()
+            when {
+                item.line.isHeader || item.numbered -> merged += item
+                last != null && !last.line.isHeader && last.numbered ->
+                    merged[merged.lastIndex] = Item(RawLine(last.line.text + "\n" + item.line.text), last.bullet, true)
+                else -> Unit // loose text under a sub-heading ("Sper ca imaginea de mai jos…") is not a step
+            }
+        }
+        return merged
     }
 
     private fun looksLikeSubheader(text: String): Boolean {
@@ -353,7 +378,7 @@ object RecipeExtractor {
     private fun tidy(lines: List<RawLine>): List<RawLine> {
         val out = mutableListOf<RawLine>()
         for (l in lines) {
-            val t = l.text.squash()
+            val t = l.text.split('\n').map { it.squash() }.filter { it.isNotEmpty() }.joinToString("\n")
             if (t.isEmpty() || NOISE.matches(t)) continue
             if (out.lastOrNull()?.text == t) continue
             out += RawLine(t, l.isHeader)
