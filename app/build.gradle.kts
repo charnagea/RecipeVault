@@ -15,6 +15,8 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        // Modern phones (incl. Galaxy S24) are 64-bit ARM; skipping other CPU types keeps the APK small.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // A fixed key, so each new build installs over the previous one without uninstalling.
