@@ -10,7 +10,9 @@ import com.charnagea.recipekeeper.core.Urls
 import com.charnagea.recipekeeper.data.AppDatabase
 import com.charnagea.recipekeeper.data.LineCodec
 import com.charnagea.recipekeeper.data.RecipeEntity
+import com.charnagea.recipekeeper.importer.ImageStore
 import com.charnagea.recipekeeper.importer.ImportException
+import com.charnagea.recipekeeper.importer.ImportedRecipe
 import com.charnagea.recipekeeper.importer.RecipeImporter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -51,7 +53,7 @@ class RecipeViewModel(app: Application) : AndroidViewModel(app) {
     fun recipe(id: Long): Flow<RecipeEntity?> = dao.observe(id)
 
     fun open(target: Screen) {
-        if (target is Screen.Add) _importState.value = ImportState.Idle
+        cancelImport()
         screen = target
     }
 
@@ -85,6 +87,8 @@ class RecipeViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 val r = RecipeImporter.import(url) { _importState.value = ImportState.Working(it) }
+                _importState.value = ImportState.Working("Saving the photo…")
+                val imagePath = ImageStore.download(getApplication<Application>(), r.imageUrl).orEmpty()
                 val id = dao.insert(
                     RecipeEntity(
                         title = r.title,
@@ -94,19 +98,59 @@ class RecipeViewModel(app: Application) : AndroidViewModel(app) {
                         ingredients = LineCodec.encode(r.ingredients),
                         steps = LineCodec.encode(r.steps),
                         createdAt = System.currentTimeMillis(),
+                        imageUrl = r.imageUrl,
+                        imagePath = imagePath,
                     )
                 )
                 _importState.value = ImportState.Idle
                 screen = Screen.Detail(id)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: ImportException) {
-                _importState.value = ImportState.Failed(e.message ?: "Import failed.")
             } catch (e: Exception) {
-                _importState.value = ImportState.Failed("Something went wrong: ${e.message ?: e.javaClass.simpleName}")
+                _importState.value = failure(e)
             }
         }
     }
+
+    /** Re-imports a saved recipe from its link (e.g. after an app update improves extraction). */
+    fun refresh(id: Long) {
+        importJob?.cancel()
+        importJob = viewModelScope.launch {
+            val old = dao.get(id) ?: return@launch
+            _importState.value = ImportState.Working("Re-importing…")
+            try {
+                val r: ImportedRecipe = RecipeImporter.import(old.sourceUrl) { _importState.value = ImportState.Working(it) }
+                _importState.value = ImportState.Working("Saving the photo…")
+                val newPath = ImageStore.download(getApplication<Application>(), r.imageUrl).orEmpty()
+                dao.update(
+                    old.copy(
+                        title = r.title,
+                        originalTitle = r.originalTitle,
+                        language = r.language,
+                        ingredients = LineCodec.encode(r.ingredients),
+                        steps = LineCodec.encode(r.steps),
+                        imageUrl = r.imageUrl.ifBlank { old.imageUrl },
+                        imagePath = newPath.ifBlank { old.imagePath },
+                    )
+                )
+                if (newPath.isNotBlank()) ImageStore.delete(old.imagePath)
+                _importState.value = ImportState.Idle
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _importState.value = failure(e)
+            }
+        }
+    }
+
+    fun dismissError() {
+        if (_importState.value is ImportState.Failed) _importState.value = ImportState.Idle
+    }
+
+    private fun failure(e: Exception) = ImportState.Failed(
+        if (e is ImportException) e.message ?: "Import failed."
+        else "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
+    )
 
     fun cancelImport() {
         importJob?.cancel()
@@ -115,7 +159,10 @@ class RecipeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun delete(id: Long) {
-        viewModelScope.launch { dao.delete(id) }
+        viewModelScope.launch {
+            dao.get(id)?.let { ImageStore.delete(it.imagePath) }
+            dao.delete(id)
+        }
         screen = Screen.Home
     }
 }

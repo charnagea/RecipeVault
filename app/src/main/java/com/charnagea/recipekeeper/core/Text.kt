@@ -15,7 +15,12 @@ fun String.squash(): String =
 
 data class RawLine(val text: String, val isHeader: Boolean = false)
 
-data class RawRecipe(val title: String, val ingredients: List<RawLine>, val steps: List<RawLine>)
+data class RawRecipe(
+    val title: String,
+    val ingredients: List<RawLine>,
+    val steps: List<RawLine>,
+    val imageUrl: String = "",
+)
 
 /** A finished line: [text] is the cleaned English version, [original] what the page said. */
 data class Line(val text: String, val original: String, val isHeader: Boolean = false)

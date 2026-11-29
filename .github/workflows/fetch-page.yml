@@ -1,0 +1,33 @@
+name: Fetch page (debug)
+
+# Saves a recipe page's raw HTML to the debug-pages branch, to reproduce extraction problems in tests.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Recipe page URL
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download page
+        env:
+          URL: ${{ inputs.url }}
+        run: |
+          mkdir -p fixtures
+          name=$(printf '%s' "$URL" | sed -E 's#https?://##; s#[^A-Za-z0-9]+#_#g' | cut -c1-90)
+          curl -sSL --max-time 60 -A "Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36" \
+            -H "Accept-Language: en-US,en;q=0.9,ro;q=0.8" "$URL" -o "fixtures/$name.html"
+          ls -la fixtures
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout -B debug-pages
+          git add fixtures
+          git commit -m "Fetch $URL"
+          git push -f origin debug-pages

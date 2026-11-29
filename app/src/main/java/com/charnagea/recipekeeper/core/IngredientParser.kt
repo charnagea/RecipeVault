@@ -26,7 +26,8 @@ object IngredientParser {
     private val ANY_NUM = Regex("(?<![\\p{L}\\d/.,])$NUM(?![\\d/]|[.,]\\d)")
     private val RANGE_BEFORE = Regex("($NUM)\\s*[-–]\\s*$")
     private val TRAILING_NOTE = Regex("\\s*(\\([^()]*\\))\\s*$")
-    private val BULLETS = Regex("^[•·*▪►✓✔\\-–—]+\\s*")
+    private val BULLETS = Regex("^[•·*▪►✓✔\\-–—~≈]+\\s*")
+    private val APPROX = Regex("^(?:aprox(?:imativ)?\\.?|cca\\.?|circa|about|approx(?:imately)?\\.?|around)\\s+", RegexOption.IGNORE_CASE)
 
     private val WORD_QTY = mapOf(
         "un" to 1.0, "o" to 1.0, "una" to 1.0, "unu" to 1.0, "doi" to 2.0, "doua" to 2.0, "trei" to 3.0,
@@ -37,7 +38,10 @@ object IngredientParser {
     /** Words that only count as "1" when a unit follows ("o lingură" yes, "o ceapă" stays as text). */
     private val ARTICLES = setOf("a", "an", "un", "o", "una")
     private val CONNECTORS = setOf("de", "of")
-    private val QUALIFIERS = setOf("rasa", "rase", "varfuita", "varfuite", "plina", "pline", "level", "heaped", "heaping")
+    private val QUALIFIERS = setOf(
+        "rasa", "rase", "varfuita", "varfuite", "plina", "pline", "bun", "bune", "buni", "zdravan", "generos", "generoasa",
+        "level", "heaped", "heaping", "good", "generous",
+    )
 
     private val ALIASES: List<Pair<List<String>, MeasureUnit>> = buildList<Pair<List<String>, MeasureUnit>> {
         fun unit(u: MeasureUnit, vararg words: String) = words.forEach { add(it.split(' ') to u) }
@@ -55,7 +59,7 @@ object IngredientParser {
         unit(TABLESPOON, "tbsp", "tbs", "tablespoon", "tablespoons", "lingura", "linguri")
         unit(CUP, "cup", "cups", "cana", "cani", "canuta", "canute")
         unit(GLASS, "pahar", "pahare", "glass", "glasses")
-        unit(PINCH, "varf de cutit", "varfuri de cutit", "pinch", "pinches", "praf")
+        unit(PINCH, "varf de cutit", "varfuri de cutit", "pinch", "pinches", "praf", "prafuri")
         unit(PIECE, "buc", "bucata", "bucati", "bucatele", "piece", "pieces", "pc", "pcs")
         unit(CLOVE, "catel", "catei", "clove", "cloves")
         unit(SACHET, "plic", "plicuri", "plicul", "sachet", "sachets", "packet", "packets", "envelope")
@@ -68,7 +72,7 @@ object IngredientParser {
     }.sortedByDescending { it.first.size }
 
     fun parse(line: String): ParsedIngredient {
-        val text = line.squash().replace(BULLETS, "")
+        val text = line.squash().replace(BULLETS, "").replace(APPROX, "")
         return leading(text) ?: trailing(text) ?: ParsedIngredient(null, null, null, text)
     }
 

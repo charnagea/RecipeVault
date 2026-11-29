@@ -80,6 +80,21 @@ class ParserTest {
         assertEquals("o ceapă mare", r.name)
     }
 
+    @Test fun pinchesWithAdjective() {
+        val r = p("2 prafuri bune de sare")
+        assertEquals(2.0, r.quantity!!, 0.001)
+        assertEquals(MeasureUnit.PINCH, r.unit)
+        assertEquals("sare", r.name)
+    }
+
+    @Test fun approximateAmount() {
+        val r = p("~ 850 grame de cireșe, cântărite gata curățate")
+        assertEquals(850.0, r.quantity!!, 0.001)
+        assertEquals(MeasureUnit.GRAM, r.unit)
+        assertEquals("cireșe, cântărite gata curățate", r.name)
+        assertEquals(MeasureUnit.GRAM, p("aprox. 200 g zahăr").unit)
+    }
+
     @Test fun noAmount() {
         val r = p("Sare și piper după gust")
         assertNull(r.quantity)
@@ -110,6 +125,10 @@ class ConverterTest {
     @Test fun count() = assertEquals("3 eggs", c("3 ouă", "eggs"))
 
     @Test fun pinch() = assertEquals("a pinch of salt", c("un praf de sare", "salt"))
+
+    @Test fun pinches() = assertEquals("2 pinches of salt", c("2 prafuri bune de sare", "salt"))
+
+    @Test fun cherries() = assertEquals("5 ½ cups cherries (850 g)", c("~ 850 grame de cireșe", "cherries"))
 
     @Test fun cloves() = assertEquals("2 cloves garlic", c("2 căței de usturoi", "garlic"))
 
@@ -200,6 +219,42 @@ class ExtractorTest {
         val r = RecipeExtractor.extract(html)!!
         assertEquals(listOf("- 500 g făină", "- 2 ouă", "- 1 plic drojdie"), r.ingredients.map { it.text })
         assertEquals(listOf("Frământăm aluatul.", "Lăsăm la dospit 1 oră."), r.steps.map { it.text })
+    }
+
+    @Test fun descriptionOnlyStructuredStepsAreReplaced() {
+        // Some SEO plugins publish the page description as the only "instruction".
+        val html = """
+            <html><head>
+            <meta property="og:image" content="https://example.ro/poze/pandispan.jpg">
+            <script type="application/ld+json">
+            {"@type":"Recipe","name":"Pandișpan cu cireșe","image":{"@type":"ImageObject","url":"https://example.ro/poze/pandispan-mare.jpg"},
+             "recipeIngredient":["5 ouă","200 g zahăr","250 g făină"],
+             "recipeInstructions":[{"@type":"HowToStep","text":"Pandișpan cu cireșe - video - rețetă pufoasă, fără praf de copt. Prăjitură ..."}]}
+            </script></head><body>
+            <h2>Mod de preparare</h2>
+            <p>Separăm ouăle și batem albușurile cu sarea până obținem o bezea tare și lucioasă.</p>
+            <p><img src="pas1.jpg"></p>
+            <p>Adăugăm zahărul treptat și continuăm să batem până se topește complet.</p>
+            <p>Încorporăm gălbenușurile, apoi făina cernută, amestecând ușor cu o spatulă de jos în sus.</p>
+            <p>Turnăm compoziția în tavă, presărăm cireșele și coacem 35-40 de minute la 175 de grade.</p>
+            <h2>Comentarii</h2><p>Bravo!</p>
+            </body></html>
+        """.trimIndent()
+        val r = RecipeExtractor.extract(html, "https://example.ro/pandispan")!!
+        assertEquals(4, r.steps.size)
+        assertTrue(r.steps[0].text.startsWith("Separăm ouăle"))
+        assertEquals(listOf("5 ouă", "200 g zahăr", "250 g făină"), r.ingredients.map { it.text })
+        assertEquals("https://example.ro/poze/pandispan-mare.jpg", r.imageUrl)
+    }
+
+    @Test fun ogImageFallback() {
+        val html = """
+            <html><head><meta property="og:image" content="/img/a.jpg"></head><body>
+            <h2>Ingrediente</h2><ul><li>1 ou</li><li>2 linguri zahăr</li></ul>
+            <h2>Mod de preparare</h2><ol><li>Amestecăm tot.</li><li>Coacem.</li></ol>
+            </body></html>
+        """.trimIndent()
+        assertEquals("https://example.ro/img/a.jpg", RecipeExtractor.extract(html, "https://example.ro/r/1")!!.imageUrl)
     }
 
     @Test fun nothingFound() = assertNull(RecipeExtractor.extract("<html><body><p>Hello</p></body></html>"))

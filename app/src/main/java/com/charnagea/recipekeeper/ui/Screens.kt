@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -39,6 +41,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +59,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -70,6 +75,8 @@ import com.charnagea.recipekeeper.core.Line
 import com.charnagea.recipekeeper.data.LineCodec
 import com.charnagea.recipekeeper.data.RecipeEntity
 import com.charnagea.recipekeeper.importer.RecipeImporter
+import coil.compose.AsyncImage
+import java.io.File
 
 @Composable
 fun RecipeApp(vm: RecipeViewModel) {
@@ -80,6 +87,13 @@ fun RecipeApp(vm: RecipeViewModel) {
         is Screen.Add -> AddScreen(vm, screen)
         is Screen.Detail -> DetailScreen(vm, screen.id)
     }
+}
+
+/** Local copy if we have one, otherwise the web address (or null when the recipe has no photo). */
+private fun photoOf(r: RecipeEntity): Any? = when {
+    r.imagePath.isNotBlank() && File(r.imagePath).exists() -> File(r.imagePath)
+    r.imageUrl.isNotBlank() -> r.imageUrl
+    else -> null
 }
 
 private fun hostOf(url: String): String =
@@ -130,14 +144,26 @@ private fun HomeScreen(vm: RecipeViewModel) {
                 ) {
                     items(shown, key = { it.id }) { r ->
                         ElevatedCard(onClick = { vm.open(Screen.Detail(r.id)) }, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(r.title, style = MaterialTheme.typography.titleMedium)
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    hostOf(r.sourceUrl),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val photo = photoOf(r)
+                                if (photo != null) {
+                                    AsyncImage(
+                                        model = photo,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(r.title, style = MaterialTheme.typography.titleMedium)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        hostOf(r.sourceUrl),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -213,6 +239,7 @@ private fun AddScreen(vm: RecipeViewModel, screen: Screen.Add) {
 private fun DetailScreen(vm: RecipeViewModel, id: Long) {
     val flow = remember(id) { vm.recipe(id) }
     val recipe by flow.collectAsStateWithLifecycle(initialValue = null)
+    val importState by vm.importState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -233,6 +260,10 @@ private fun DetailScreen(vm: RecipeViewModel, id: Long) {
                 },
                 actions = {
                     if (r != null) {
+                        IconButton(
+                            onClick = { vm.refresh(id) },
+                            enabled = importState !is ImportState.Working,
+                        ) { Icon(Icons.Filled.Refresh, "Re-import from the link") }
                         IconButton(onClick = { shareRecipe(context, r) }) { Icon(Icons.Filled.Share, "Share") }
                         IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
                     }
@@ -243,7 +274,22 @@ private fun DetailScreen(vm: RecipeViewModel, id: Long) {
         if (r == null) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
-            RecipeBody(r, Modifier.padding(pad))
+            Column(Modifier.padding(pad).fillMaxSize()) {
+                when (val s = importState) {
+                    is ImportState.Working -> {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(s.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    }
+                    is ImportState.Failed -> Text(
+                        s.message + "  (tap to hide)",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().clickable { vm.dismissError() }.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                    ImportState.Idle -> Unit
+                }
+                RecipeBody(r, Modifier.weight(1f))
+            }
         }
     }
 
@@ -277,6 +323,18 @@ private fun RecipeBody(r: RecipeEntity, modifier: Modifier) {
 
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         item {
+            photoOf(r)?.let { photo ->
+                AsyncImage(
+                    model = photo,
+                    contentDescription = r.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                )
+            }
             Text(
                 if (showOriginal) r.originalTitle.ifBlank { r.title } else r.title,
                 style = MaterialTheme.typography.headlineSmall,

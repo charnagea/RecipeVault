@@ -32,21 +32,45 @@ object RecipeExtractor {
             { fromKnownPlugins(it) },
             { fromTextLayout(it) },
         )
-        var title = ""
-        var ingredients: List<RawLine> = emptyList()
-        var steps: List<RawLine> = emptyList()
-        for (finder in finders) {
-            val found = runCatching { finder(doc) }.getOrNull() ?: continue
-            if (title.isBlank()) title = found.title
-            if (ingredients.none { !it.isHeader } && found.ingredients.any { !it.isHeader }) ingredients = found.ingredients
-            if (steps.none { !it.isHeader } && found.steps.any { !it.isHeader }) steps = found.steps
-            if (ingredients.isNotEmpty() && steps.isNotEmpty()) break
-        }
-        ingredients = tidy(ingredients)
-        steps = tidy(steps)
+        val found = finders.mapNotNull { runCatching { it(doc) }.getOrNull() }
+        val title = found.firstOrNull { it.title.isNotBlank() }?.title ?: pageTitle(doc)
+        val ingredients = tidy(found.firstOrNull { r -> r.ingredients.any { !it.isHeader } }?.ingredients.orEmpty())
+        val steps = tidy(bestSteps(found.map { it.steps }))
         if (ingredients.isEmpty() && steps.isEmpty()) return null
-        if (title.isBlank()) title = pageTitle(doc)
-        return RawRecipe(title.ifBlank { "Untitled recipe" }, ingredients, steps)
+        return RawRecipe(title.ifBlank { "Untitled recipe" }, ingredients, steps, imageUrl(doc, found))
+    }
+
+    private fun stepScore(lines: List<RawLine>) = lines.filter { !it.isHeader }.sumOf { it.text.length }
+
+    /**
+     * Structured data comes first, but some sites put only the page description in it
+     * (one short "step"). If another method found clearly more instructions, use that.
+     */
+    private fun bestSteps(candidates: List<List<RawLine>>): List<RawLine> {
+        val usable = candidates.filter { c -> c.any { !it.isHeader } }
+        var best = usable.firstOrNull() ?: return emptyList()
+        for (c in usable.drop(1)) {
+            val bestItems = best.count { !it.isHeader }
+            val ratio = stepScore(c).toDouble() / stepScore(best).coerceAtLeast(1)
+            if ((bestItems <= 2 && ratio > 2.0) || ratio > 4.0) best = c
+        }
+        return best
+    }
+
+    private fun imageUrl(doc: Document, found: List<RawRecipe>): String {
+        val candidates = found.map { it.imageUrl } + listOf(
+            doc.selectFirst("meta[property=og:image]")?.absUrl("content"),
+            doc.selectFirst("meta[name=twitter:image]")?.absUrl("content"),
+            doc.selectFirst("[itemprop=image]")?.let { it.absUrl("src").ifBlank { it.absUrl("content") } },
+        )
+        return candidates.firstOrNull { !it.isNullOrBlank() && it.startsWith("http") }.orEmpty()
+    }
+
+    private fun jsonImage(e: JsonElement?): String? = when (e) {
+        is JsonArray -> e.firstNotNullOfOrNull { jsonImage(it) }
+        is JsonObject -> jsonImage(e["url"] ?: e["contentUrl"])
+        is JsonPrimitive -> e.contentOrNull?.takeIf { it.startsWith("http") || it.startsWith("/") }
+        else -> null
     }
 
     // ---------------------------------------------------------------- JSON-LD
@@ -61,7 +85,8 @@ object RecipeExtractor {
             val ingredients = textList(recipe["recipeIngredient"] ?: recipe["ingredients"]).map { RawLine(it) }
             val steps = mutableListOf<RawLine>()
             recipe["recipeInstructions"]?.let { collectInstructions(it, steps) }
-            return RawRecipe(title, ingredients, steps)
+            val image = jsonImage(recipe["image"])?.let { if (it.startsWith("/")) absolute(doc, it) else it }.orEmpty()
+            return RawRecipe(title, ingredients, steps, image)
         }
         return null
     }
@@ -336,6 +361,9 @@ object RecipeExtractor {
         while (out.lastOrNull()?.isHeader == true) out.removeAt(out.lastIndex)
         return out.filterIndexed { i, l -> !(l.isHeader && out.getOrNull(i + 1)?.isHeader == true) }
     }
+
+    private fun absolute(doc: Document, path: String): String =
+        runCatching { java.net.URI(doc.location()).resolve(path).toString() }.getOrDefault("")
 
     private fun pageTitle(doc: Document): String {
         doc.selectFirst("meta[property=og:title]")?.attr("content")?.takeIf { it.isNotBlank() }

@@ -13,8 +13,8 @@ android {
         applicationId = "com.charnagea.recipekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // Modern phones (incl. Galaxy S24) are 64-bit ARM; skipping other CPU types keeps the APK small.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -56,6 +56,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
+    implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

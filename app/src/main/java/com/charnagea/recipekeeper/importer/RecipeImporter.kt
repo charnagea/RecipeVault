@@ -29,6 +29,7 @@ data class ImportedRecipe(
     val language: String,
     val ingredients: List<Line>,
     val steps: List<Line>,
+    val imageUrl: String,
 )
 
 /** On-device translation to English with Google ML Kit (no account or API key needed). */
@@ -72,7 +73,7 @@ class EnglishTranslator private constructor(private val client: Translator) : Cl
 }
 
 object RecipeImporter {
-    private const val USER_AGENT =
+    internal const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14; SM-S928B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
     fun languageName(tag: String): String =
@@ -138,6 +139,7 @@ object RecipeImporter {
                 language = if (translator != null) language else "en",
                 ingredients = ingredients,
                 steps = steps,
+                imageUrl = raw.imageUrl,
             )
         } finally {
             translator?.close()

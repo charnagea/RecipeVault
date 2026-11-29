@@ -101,6 +101,11 @@ object Densities {
         e(123.0, "pistachio", "fistic"),
         e(120.0, "nuts"),
         e(150.0, "raisin", "stafide"),
+        e(155.0, "sour cherries", "cherries", "cherry", "visine", "cirese"),
+        e(148.0, "blueberries", "blueberry", "afine"),
+        e(123.0, "raspberries", "raspberry", "zmeura"),
+        e(144.0, "blackberries", "blackberry", "mure"),
+        e(166.0, "strawberries", "strawberry", "capsuni"),
         e(140.0, "poppy seed", "mac"),
         e(144.0, "sesame", "susan"),
         e(192.0, "baking powder", "praf de copt"),
@@ -219,6 +224,7 @@ object Converter {
             u == MeasureUnit.TEASPOON || u == MeasureUnit.TABLESPOON || u == MeasureUnit.CUP -> "$qty ${u.label(biggest)} $name"
             u.kind == Kind.VOLUME -> "${volumeRange(q, p.max) { it * u.factor }} $name ($qty ${u.label(biggest)})"
             u == MeasureUnit.PINCH && q == 1.0 && p.max == null -> "a pinch of $name"
+            u == MeasureUnit.PINCH -> "$qty pinches of $name"
             u == MeasureUnit.PIECE -> "$qty $name"
             else -> "$qty ${u.label(biggest)} $name"
         }
